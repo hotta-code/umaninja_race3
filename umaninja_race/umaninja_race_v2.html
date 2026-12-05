@@ -681,11 +681,15 @@ body.verticalMode .brand{
 }
 body.verticalMode .brand .dot,
 body.verticalMode .brandTitle .s,
-body.verticalMode .controls,
+body.verticalMode .controls > :not(#startBtn),
+body.verticalMode.racing .controls,
 body.verticalMode .hud .pill,
 body.verticalMode .hud > div:not(.timer):not(.leaderItem),
 body.verticalMode .trackHead{
   display: none !important;
+}
+body.verticalMode #startBtn:disabled{
+  visibility: hidden;
 }
 body.verticalMode .brandTitle .t{
   font-size: clamp(20px, 6.2vw, 30px);
@@ -2208,14 +2212,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
   }catch(e){}
   setVerticalMode(verticalInit);
   $("verticalBtn").addEventListener("click", () => {
-    const turnOn = !document.body.classList.contains("verticalMode");
-    setVerticalMode(turnOn);
-    if (turnOn && !running) {
-      unlockAudio();
-      saveStore();
-      closeDrawer();
-      startRace();
-    }
+    setVerticalMode(!document.body.classList.contains("verticalMode"));
   });
   $("recordExitBtn").addEventListener("click", () => {
     setVerticalMode(false);
