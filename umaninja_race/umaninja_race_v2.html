@@ -995,6 +995,76 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce){
   .race-replay .horseImg img, .race-replay .runner::before{ animation: none; }
 }
+
+/* 楕円コース */
+.ovalCourse{
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: clamp(250px, 66vw, 530px);
+  overflow: hidden;
+  border-radius: 12px;
+  background: repeating-linear-gradient(0deg, #234833 0 16px, #28513a 16px 32px);
+}
+.ovalCourse::before, .ovalCourse::after{
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.ovalCourse::before{
+  inset: 5% 3%;
+  background: #64824e;
+  border: 2px solid #f1eed9;
+}
+.ovalCourse::after{
+  inset: 34% 30%;
+  border: 2px solid #e2e7ca;
+  background: repeating-linear-gradient(0deg, #244d35 0 12px, #2b583d 12px 24px);
+}
+.ovalRail{ position: absolute; border: 1px solid #f6f1d366; border-radius: 50%; }
+.ovalFinish{
+  position: absolute;
+  top: 5%; height: 29%; left: 50%;
+  width: 8px; transform: translateX(-50%);
+  z-index: 2;
+  background: conic-gradient(#151c22 25%, #fff 0 50%, #151c22 0 75%, #fff 0) 0 0 / 8px 8px;
+}
+.race-sprint .ovalFinish, .race-replay .ovalFinish{ box-shadow: 0 0 0 2px #ffe479, 0 0 10px #ffe479; }
+.ovalFinishLabel{
+  position: absolute; top: 1%; left: 50%; transform: translateX(-50%);
+  z-index: 2; color: #fff; font: 800 10px/1 system-ui, sans-serif;
+}
+.ovalCourse .runner, .ovalCourse .horseImg{
+  width: clamp(35px, 7vw, 67px);
+  height: clamp(30px, 6vw, 54px);
+}
+.ovalCourse .runner{ left: 0; top: 0; }
+.ovalCourse .horseImg{ transform: scaleX(var(--horse-direction, 1)); }
+.ovalCourse .runner::before{ display: none; }
+.race-replay-hold .ovalRail.replay-winner{ z-index: 1; border: 2px solid #ffe479; }
+.race-replay-hold .ovalCourse .runner.replay-winner .runnerNumber{
+  background: #ffe479; color: #141929;
+}
+.ovalLegend{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
+  gap: 5px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ovalLegend li{
+  display: flex; align-items: center; gap: 5px;
+  padding: 3px 5px; border-radius: 6px; background: #172a24;
+  color: #fff; font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ovalLegend .no{
+  flex: 0 0 22px; text-align: center; border-radius: 4px;
+  font-weight: 900; color: #fff; text-shadow: 0 1px 2px #000;
+}
+body.verticalMode .ovalCourse{ height: clamp(250px, 93vw, 485px); }
 </style>
 </head>
 
@@ -1032,7 +1102,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 
       <div class="track">
         <div class="trackHead">
-          <div class="ttl">レース</div>
+          <div class="ttl">楕円コース</div>
           <div class="raceBroadcast">
             <span class="startLights" id="startLights" aria-hidden="true" hidden>
               <i></i><i></i><i></i>
@@ -1500,7 +1570,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       inp.value = (namesFromStore && namesFromStore[i]) ? namesFromStore[i] : defaultName(i);
 
       inp.addEventListener("input", () => {
-        const cell = document.querySelector(`.namePill[data-idx="${i}"]`);
+        const cell = document.querySelector(`.ovalLegend [data-idx="${i}"]`);
         if (cell) cell.textContent = inp.value.trim() || `馬${i+1}`;
         saveStore();
       });
@@ -1532,45 +1602,68 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 
   function buildLanes(){
     const lanes = $("lanes");
-    lanes.innerHTML = "";
-    runners = [];
-    const names = getNames();
+    lanes.innerHTML = `
+      <div class="ovalCourse" id="ovalCourse">
+        <div class="ovalFinish" aria-hidden="true"></div>
+        <span class="ovalFinishLabel">ゴール</span>
+      </div>
+      <ul class="ovalLegend" aria-label="出走馬"></ul>
+    `;
+    const legend = lanes.querySelector(".ovalLegend");
+    const course = $("ovalCourse");
+    runners = getNames().map((name, i) => {
+      const num = i + 1;
+      const lane = i / (N - 1);
+      const radiusX = 0.45 - lane * 0.24;
+      const radiusY = 0.43 - lane * 0.25;
+      const railEl = document.createElement("div");
+      railEl.className = "ovalRail";
+      railEl.style.inset = `${(0.5 - radiusY) * 100}% ${(0.5 - radiusX) * 100}%`;
+      const runnerEl = document.createElement("div");
+      runnerEl.className = "runner";
+      runnerEl.innerHTML = `${runnerInner(num)}<span class="runnerNumber" aria-hidden="true">${num}</span>`;
+      course.append(railEl, runnerEl);
+      legend.insertAdjacentHTML("beforeend", `<li><span class="no frame-${num}">${num}</span><span data-idx="${i}">${escapeHtml(name)}</span></li>`);
 
-    for(let i=0;i<N;i++){
-      const lane = document.createElement("div");
-      lane.className = "lane";
-      const num = i + 1; // 1..N（最大10）
-      lane.innerHTML = `
-        <div class="bib"><div class="no frame-${num}">${num}</div></div>
-        <div class="rail">
-          <div class="laneWatermark">${escapeHtml(names[i])}</div>
-          <div class="finish"></div>
-          <div class="afterFinishPad"></div>
-          <div class="runner">${runnerInner(num)}<span class="runnerNumber" aria-hidden="true">${num}</span></div>
-        </div>
-        <div class="nameCell">
-          <div class="namePill" data-idx="${i}">${escapeHtml(names[i] || `馬${i+1}`)}</div>
-        </div>
-      `;
-      lanes.appendChild(lane);
-
-      runners.push({
-        railEl: lane.querySelector(".rail"),
-        finishEl: lane.querySelector(".finish"),
-        horseImageEl: lane.querySelector(".horseImg img"),
-        runnerEl: lane.querySelector(".runner"),
-        series: null,
-        lastX: 0,
-        finishTimeSec: null,
-
-        /* ===== 追加：落馬/停止の状態 ===== */
-        glitch: null,          // "fallen" | "stopped" | null
-        glitchStep: null,      // 発生ステップ
-        glitchApplied: false,  // UI適用済みか
-        stoppedAtX: null       // 停止位置の固定用
-      });
-    }
+      return {
+        railEl, runnerEl, radiusX, radiusY,
+        series: null, lastX: 0, finishTimeSec: null,
+        glitch: null, glitchStep: null, glitchApplied: false, stoppedAtX: null
+      };
+    });
+    drawStartingPositions();
   }
+
+  function placeOvalRunner(runner, progress, width, height, jiggle = 0){
+    const radiusX = runner.radiusX * width;
+    const radiusY = runner.radiusY * height;
+    const startOffset = 0.36;
+    const lap = 2 * Math.PI - startOffset;
+    const afterFinish = 18 * Math.max(0, progress - 1) / (0.12 * radiusX);
+    const angle = -Math.PI / 2 + startOffset + lap * Math.min(progress, 1) + afterFinish;
+    const { runnerEl } = runner;
+    const direction = Math.sin(angle) <= 0 ? 1 : -1;
+    const noseOffset = Math.min(runnerEl.offsetWidth, runnerEl.offsetHeight) * 0.33;
+    const x = width / 2 + radiusX * Math.cos(angle) + Math.sin(angle) * noseOffset;
+    const fallen = runner.glitch === "fallen" && runner.glitchApplied;
+    const y = height / 2 + radiusY * Math.sin(angle) + jiggle + (fallen ? 10 : 0);
+    const tx = `calc(${x}px - 50%)`;
+    const ty = `calc(${y}px - 50%)`;
+    runnerEl.style.setProperty("--tx", tx);
+    runnerEl.style.setProperty("--ty", ty);
+    runnerEl.style.setProperty("--horse-direction", direction);
+    runnerEl.style.transform = `translate(${tx}, ${ty})${fallen ? " rotate(65deg)" : ""}`;
+  }
+
+  function drawStartingPositions(){
+    const course = $("ovalCourse");
+    if (!course) return;
+    const width = course.clientWidth;
+    const height = course.clientHeight;
+    runners.forEach(runner => placeOvalRunner(runner, runner.lastX, width, height));
+  }
+
+  window.addEventListener("resize", drawStartingPositions);
 
   function smoothNoise(seed){
     const knots = 22;
@@ -1744,7 +1837,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       for (let k = 0; k < 3; k++){
         const d = document.createElement("div");
         d.className = "dust" + (k === 1 ? " d2" : k === 2 ? " d3" : "");
-        r.railEl.appendChild(d);
+        r.runnerEl.appendChild(d);
         // 1.1秒後に削除
         setTimeout(() => { try { d.remove(); } catch(e){} }, 1100);
       }
@@ -1769,6 +1862,9 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     let bestX = -1;
     let firstFinisher;
     let earliestFinish = Infinity;
+    const course = $("ovalCourse");
+    const width = course.clientWidth;
+    const height = course.clientHeight;
 
     for(let i=0;i<N;i++){
       const r = runners[i];
@@ -1783,45 +1879,12 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
         earliestFinish = r.finishTimeSec;
       }
 
-      const { finishEl, runnerEl } = r;
-      const finishCenter = finishEl.offsetLeft + finishEl.offsetWidth / 2;
-      const image = r.horseImageEl;
-      const imageBoxWidth = image.clientWidth;
-      const imageBoxHeight = image.clientHeight;
-      const imageRatio = (image.naturalWidth / image.naturalHeight) || 1;
-      const drawnWidth = Math.min(imageBoxWidth, imageBoxHeight * imageRatio);
-      // 馬PNGの鼻先は、透過余白を含む正方形画像の横幅の約83%。
-      const nose = (imageBoxWidth - drawnWidth) / 2 + drawnWidth * 0.83;
-      const distance = Math.max(0, finishCenter - runnerEl.offsetLeft - nose);
-      const runout = 18;
-      const px = distance * Math.min(x, 1) + runout * Math.max(0, x - 1) / 0.12;
-
-      const jiggle = Math.sin((step/5) + i*0.7) * 1.0;
-
-      // ★追加：落馬/停止の見た目適用（発生ステップになった瞬間に付与）
       if (r.glitch && !r.glitchApplied && r.glitchStep !== null && step >= r.glitchStep){
         r.glitchApplied = true;
-        if (r.glitch === "fallen") r.runnerEl.classList.add("fallen");
-        if (r.glitch === "stopped") r.runnerEl.classList.add("stopped");
+        r.runnerEl.classList.add(r.glitch);
       }
-
-      // 通常 transform
-      r.runnerEl.style.setProperty("--tx", px + "px");
-      r.runnerEl.style.setProperty("--ty", "calc(-50% + " + jiggle + "px)");
-
-      // ★追加：落馬演出（転倒して沈む）
-      if (r.glitch === "fallen" && r.glitchApplied){
-        const sink = 16; // 少し沈める
-        const rot = 78;  // 倒れる角度
-        r.runnerEl.style.transform = `translate(${px}px, calc(-50% + ${jiggle + sink}px)) rotate(${rot}deg)`;
-      }
-      // ★追加：停止演出（微小揺れだけ）
-      else if (r.glitch === "stopped" && r.glitchApplied){
-        r.runnerEl.style.transform = `translate(${px}px, calc(-50% + ${jiggle*0.25}px))`;
-      }
-      else{
-        r.runnerEl.style.transform = `translate(${px}px, calc(-50% + ${jiggle}px))`;
-      }
+      const jiggle = Math.sin(step / 5 + i * 0.7);
+      placeOvalRunner(r, x, width, height, jiggle);
 
       const dx = x - r.lastX;
       r.lastX = x;
@@ -2084,7 +2147,8 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
         $("replayFirst").textContent = `1着 #${winner.i + 1} ${names[winner.i]}`;
         $("replaySecond").textContent = `2着 #${runnerUp.i + 1} ${names[runnerUp.i]}`;
         highlightContenders([winner.i, runnerUp.i]);
-        runners[winner.i].railEl.parentElement.classList.add("replay-winner");
+        runners[winner.i].railEl.classList.add("replay-winner");
+        runners[winner.i].runnerEl.classList.add("replay-winner");
         $("replayPlacings").hidden = false;
       }
       rafId = requestAnimationFrame(replayFrame);
@@ -2219,6 +2283,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       document.body.classList.remove("verticalMode");
       clearResultSpotlight();
     }
+    drawStartingPositions();
     try{ localStorage.setItem(VERTICAL_KEY, on ? "1" : "0"); }catch(e){}
   }
   // 起動時にURLパラメータ ?vertical=1 もしくは保存値で初期化
