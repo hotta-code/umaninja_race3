@@ -956,6 +956,8 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
   font: 900 11px/14px system-ui, sans-serif;
 }
 .runner.is-contender .runnerNumber{ display: block; }
+.race-replay-hold .horseImg img,
+.race-replay-hold .runner::before{ animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce){
   .race-replay .horseImg img, .race-replay .runner::before{ animation: none; }
 }
@@ -1985,24 +1987,36 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       .filter(({ step }) => step - firstFinishStep <= 0.15 * FPS)
       .slice(0, 3).map(({ i }) => i));
 
-    const replayStart = Math.max(0, firstFinishStep - 0.35 * FPS);
-    const replayEnd = Math.min(STEPS, finishers[1].step + 0.20 * FPS);
+    const replayStart = Math.max(0, firstFinishStep - 1.25 * FPS);
+    const replayEnd = Math.min(STEPS, finishers[1].step + 0.10 * FPS);
+    const holdMs = 1500;
     let replayT0;
+    let holdStartedAt;
     const replayFrame = now => {
+      if (holdStartedAt !== undefined){
+        if (now - holdStartedAt >= holdMs){
+          revealResult();
+        } else {
+          rafId = requestAnimationFrame(replayFrame);
+        }
+        return;
+      }
+
       replayT0 ??= now;
       const step = Math.min(replayEnd, replayStart + (now - replayT0) * FPS / 4000);
       updateUIAt(step, step / FPS, true);
-      if (step < replayEnd){
-        rafId = requestAnimationFrame(replayFrame);
-      } else {
-        revealResult();
+      if (step === replayEnd){
+        holdStartedAt = now;
+        track.classList.add("race-replay-hold");
+        setRaceCall("replay", "ゴールリプレイ · ゴールの瞬間");
       }
+      rafId = requestAnimationFrame(replayFrame);
     };
     rafId = requestAnimationFrame(replayFrame);
   }
 
   function revealResult(){
-    track.classList.remove("race-replay");
+    track.classList.remove("race-replay", "race-replay-hold");
     highlightContenders([]);
     setRaceCall("", "");
     stopRace();
