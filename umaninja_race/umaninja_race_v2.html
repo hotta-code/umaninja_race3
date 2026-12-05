@@ -787,6 +787,7 @@ body.verticalMode .recordExitBtn{
 body.verticalMode:has(.resultWrap.show) .recordExitLabel{
   display: none;
 }
+body.verticalMode #resultBackBtn{ display: none; }
 body.verticalMode:has(.resultWrap.show) .recordBackLabel{
   display: inline;
 }
@@ -1050,6 +1051,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
         <div class="resultHead">
           <div class="ttl">着順確定！</div>
           <div class="pill" id="resultMeta"></div>
+          <button type="button" class="primary" id="resultBackBtn">戻る</button>
         </div>
         <div class="resultList" id="resultList"></div>
       </div>
@@ -2230,8 +2232,16 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
   $("verticalBtn").addEventListener("click", () => {
     setVerticalMode(!document.body.classList.contains("verticalMode"));
   });
-  $("recordExitBtn").addEventListener("click", () => {
+  function returnToStart(){
     setVerticalMode(false);
+    resetAll();
+    $("startBtn").focus();
+  }
+
+  $("resultBackBtn").addEventListener("click", returnToStart);
+  $("recordExitBtn").addEventListener("click", () => {
+    if ($("resultWrap").classList.contains("show")) returnToStart();
+    else setVerticalMode(false);
   });
 
   $("settingsBtn").addEventListener("click", () => openDrawer());
