@@ -1830,13 +1830,6 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       if (raceCall.textContent !== "ラストスパート！"){
         setRaceCall("sprint", "ラストスパート！");
       }
-      const front = runners[leader].series[step];
-      const contenders = runners
-        .map((runner, i) => ({ i, distance: front - runner.series[step] }))
-        .filter(({ distance }) => distance <= 0.06)
-        .sort((a, b) => a.distance - b.distance)
-        .slice(0, 3);
-      highlightContenders(contenders.map(({ i }) => i));
       if (untilFinish > 0) updateCrowdBuild(clamp(1 - untilFinish / 3, 0, 1));
       return;
     }
