@@ -972,7 +972,6 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 .replaySecond{ color: #fff; font-size: clamp(12px, 3.3vw, 15px); font-weight: 700; }
 .race-replay-hold .replay-winner .rail{ outline: 2px solid #ffe479; }
 .race-replay-hold .replay-winner .runnerNumber{ background: #ffe479; color: #141929; }
-.race-replay-hold .replay-runner-up .rail{ outline: 1px solid #e4e9f5; }
 .race-replay-hold .horseImg img,
 .race-replay-hold .runner::before{ animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce){
@@ -2045,7 +2044,6 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
         $("leader").textContent = `#${winner.i + 1} ${names[winner.i]}`;
         highlightContenders([winner.i, runnerUp.i]);
         runners[winner.i].railEl.parentElement.classList.add("replay-winner");
-        runners[runnerUp.i].railEl.parentElement.classList.add("replay-runner-up");
         $("replayPlacings").hidden = false;
       }
       rafId = requestAnimationFrame(replayFrame);
