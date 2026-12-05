@@ -918,6 +918,47 @@ body.verticalMode.resultSpotlight .rname{
   .runner{ width: 46px; height: 30px; }
   .horseImg{ width: 46px; height: 30px; }
 }
+
+.raceBroadcast{
+  min-width: 0;
+  margin-left: auto;
+  color: #fff;
+  text-align: right;
+  font-size: clamp(11px, 3vw, 15px);
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raceBroadcast[data-phase="sprint"],
+.raceBroadcast[data-phase="replay"]{ color: #ffe479; }
+.startLights{ display: inline-flex; gap: 6px; vertical-align: middle; }
+body.verticalMode .trackHead:has(.raceBroadcast[data-phase]:not([data-phase=""])){
+  display: flex !important;
+  flex-wrap: nowrap;
+}
+body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
+.startLights[hidden]{ display: none; }
+.startLights i{
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #303646; border: 1px solid #777f91;
+}
+.startLights i.lit{ background: #ff6559; box-shadow: 0 0 9px #ff6559; }
+.race-sprint .finish, .race-replay .finish{
+  box-shadow: 0 0 0 2px #ffe479, 0 0 10px #ffe479;
+}
+.runnerNumber{
+  display: none;
+  position: absolute; left: 0; top: 0;
+  border-radius: 8px; padding: 0 4px;
+  background: #151c32; color: #fff;
+  border: 1px solid #ffe479;
+  font: 900 11px/14px system-ui, sans-serif;
+}
+.runner.is-contender .runnerNumber{ display: block; }
+@media (prefers-reduced-motion: reduce){
+  .race-replay .horseImg img, .race-replay .runner::before{ animation: none; }
+}
 </style>
 </head>
 
@@ -956,6 +997,12 @@ body.verticalMode.resultSpotlight .rname{
       <div class="track">
         <div class="trackHead">
           <div class="ttl">レース</div>
+          <div class="raceBroadcast">
+            <span class="startLights" id="startLights" aria-hidden="true" hidden>
+              <i></i><i></i><i></i>
+            </span>
+            <span id="raceCall" aria-live="polite" aria-atomic="true"></span>
+          </div>
         </div>
         <div class="lanes" id="lanes"></div>
       </div>
@@ -1245,7 +1292,10 @@ body.verticalMode.resultSpotlight .rname{
     try{ localStorage.setItem(MUTE_KEY, isMuted ? "1" : "0"); }catch(e){}
     const btn = $("muteBtn");
     if (btn) btn.textContent = isMuted ? "🔇" : "🔊";
-    if (isMuted) stopGallop();
+    if (isMuted){
+      stopGallop();
+      stopCrowdBuild();
+    }
   }
 
   // 起動時に保存値を読み込み
@@ -1271,6 +1321,51 @@ body.verticalMode.resultSpotlight .rname{
   let t0 = null;
 
   let runners = [];
+  let firstFinishStep;
+  let announcedLeader = -1;
+  let nextCallAt = 0;
+  let crowdBuild = null;
+
+  const track = $("lanes").closest(".track");
+  const raceCall = $("raceCall");
+  const startLights = $("startLights");
+
+  function setRaceCall(phase, message){
+    raceCall.parentElement.dataset.phase = phase;
+    raceCall.textContent = message;
+  }
+
+  function updateCrowdBuild(progress){
+    if (isMuted) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+
+    if (!crowdBuild){
+      const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1100;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start();
+      crowdBuild = { source, gain };
+    }
+
+    crowdBuild.gain.gain.setTargetAtTime(0.02 + progress * 0.16, ctx.currentTime, 0.08);
+  }
+
+  function stopCrowdBuild(){
+    if (!crowdBuild) return;
+    crowdBuild.source.stop();
+    crowdBuild = null;
+  }
 
   const SLOT_COUNT = 5;
   let currentSlot = 1;
@@ -1407,7 +1502,7 @@ body.verticalMode.resultSpotlight .rname{
           <div class="laneWatermark">${escapeHtml(names[i])}</div>
           <div class="finish"></div>
           <div class="afterFinishPad"></div>
-          <div class="runner">${runnerInner(num)}</div>
+          <div class="runner">${runnerInner(num)}<span class="runnerNumber" aria-hidden="true">${num}</span></div>
         </div>
         <div class="nameCell">
           <div class="namePill" data-idx="${i}">${escapeHtml(names[i] || `馬${i+1}`)}</div>
@@ -1417,6 +1512,7 @@ body.verticalMode.resultSpotlight .rname{
 
       runners.push({
         railEl: lane.querySelector(".rail"),
+        finishEl: lane.querySelector(".finish"),
         runnerEl: lane.querySelector(".runner"),
         series: null,
         lastX: 0,
@@ -1622,25 +1718,23 @@ body.verticalMode.resultSpotlight .rname{
     $("duration").disabled = false;
   }
 
-  function updateUIAt(step, elapsedSec){
+  function updateUIAt(step, elapsedSec, replay = false){
     let bestI = 0;
     let bestX = -1;
 
     for(let i=0;i<N;i++){
       const r = runners[i];
-      const x = r.series ? r.series[step] : 0;
+      const wholeStep = Math.floor(step);
+      const from = r.series?.[wholeStep] ?? 0;
+      const to = r.series?.[Math.min(STEPS, wholeStep + 1)] ?? from;
+      const x = from + (to - from) * (step - wholeStep);
 
-      if (r.finishTimeSec === null && x >= 1.0) r.finishTimeSec = elapsedSec;
+      if (!replay && r.finishTimeSec === null && x >= 1.0) r.finishTimeSec = elapsedSec;
 
-      const railW = r.railEl.clientWidth;
-      const runnerW = r.runnerEl.clientWidth;
-
-      const leftPad = 10;
-      const finishRight = 12;
-      const overPad = 44;
-      const maxX = Math.max(leftPad, railW - runnerW - finishRight + overPad);
-
-      const px = leftPad + (maxX - leftPad) * (x / 1.12);
+      const { finishEl, runnerEl } = r;
+      const finishCenter = finishEl.offsetLeft + finishEl.offsetWidth / 2;
+      const distance = Math.max(0, finishCenter - runnerEl.offsetLeft - runnerEl.offsetWidth);
+      const px = distance * x;
 
       const jiggle = Math.sin((step/5) + i*0.7) * 1.0;
 
@@ -1679,7 +1773,7 @@ body.verticalMode.resultSpotlight .rname{
       if ((r.glitch === "stopped" || r.glitch === "fallen") && r.glitchApplied){
         r.runnerEl.style.setProperty("--runDur", "0.22s");
       } else {
-        r.runnerEl.style.setProperty("--runDur", runDur.toFixed(3) + "s");
+        r.runnerEl.style.setProperty("--runDur", (replay ? runDur * 4 : runDur).toFixed(3) + "s");
       }
 
       if (x > bestX){ bestX = x; bestI = i; }
@@ -1687,6 +1781,44 @@ body.verticalMode.resultSpotlight .rname{
 
     const names = getNames();
     $("leader").textContent = `#${bestI+1} ${names[bestI]}`;
+    return bestI;
+  }
+
+  function highlightContenders(contenders){
+    runners.forEach((runner, i) => {
+      runner.runnerEl.classList.toggle("is-contender", contenders.includes(i));
+    });
+  }
+
+  function updateRaceBroadcast(step, elapsed, leader){
+    const untilFinish = (firstFinishStep - step) / FPS;
+
+    if (untilFinish <= 3){
+      track.classList.add("race-sprint");
+      if (raceCall.textContent !== "ラストスパート！"){
+        setRaceCall("sprint", "ラストスパート！");
+      }
+      const front = runners[leader].series[step];
+      const contenders = runners
+        .map((runner, i) => ({ i, distance: front - runner.series[step] }))
+        .filter(({ distance }) => distance <= 0.06)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 3);
+      highlightContenders(contenders.map(({ i }) => i));
+      if (untilFinish > 0) updateCrowdBuild(clamp(1 - untilFinish / 3, 0, 1));
+      return;
+    }
+
+    if (elapsed < 1.5) return;
+    if (elapsed >= nextCallAt && announcedLeader !== leader){
+      const previousLeader = announcedLeader;
+      announcedLeader = leader;
+      if (previousLeader < 0) return;
+      setRaceCall("live", `#${leader + 1} ${getNames()[leader]}が先頭！`);
+      nextCallAt = elapsed + 1.6;
+    } else if (elapsed >= nextCallAt && raceCall.textContent){
+      setRaceCall("", "");
+    }
   }
 
   function showResultOverlay(){
@@ -1770,6 +1902,10 @@ body.verticalMode.resultSpotlight .rname{
 
     buildLanes();
     generateRaceSeries();
+    firstFinishStep = Math.min(...runners.map(runner => runner.series.findIndex(x => x >= 1)));
+    announcedLeader = -1;
+    nextCallAt = 0;
+    $("remain").textContent = RACE_SECONDS.toFixed(1);
 
     running = true;
     $("startBtn").disabled = true;
@@ -1783,21 +1919,37 @@ body.verticalMode.resultSpotlight .rname{
     setStatus("ファンファーレ");
     playFanfare();
 
-    const fanfareDelayMs = isMuted ? 0 : Math.floor(FANFARE_LEN * 1000);
+    const countdownMs = Math.floor(FANFARE_LEN * 1000);
+    startLights.hidden = false;
+    setRaceCall("start", "スタート準備");
+    [...startLights.children].forEach((light, i) => {
+      light.classList.toggle("lit", i === 0);
+      if (i > 0) setTimeout(() => light.classList.add("lit"), i * countdownMs / 3);
+    });
     setTimeout(() => {
+      startLights.hidden = true;
+      setRaceCall("", "");
       setStatus("走行中");
       document.body.classList.add("racing"); // ★ヘッダーを隠して先頭表示だけにする
       startGallop(); // 蹄音ループ開始
       spawnDust();   // ★砂煙エフェクト
       t0 = performance.now();
 
+      let goalCheerPlayed = false;
       const tick = (now) => {
         const elapsed = (now - t0) / 1000;
         const remain = Math.max(0, RACE_SECONDS - elapsed);
         $("remain").textContent = remain.toFixed(1);
 
         const step = Math.min(STEPS, Math.floor((elapsed / RACE_SECONDS) * STEPS));
-        updateUIAt(step, elapsed);
+        const leader = updateUIAt(step, elapsed);
+        updateRaceBroadcast(step, elapsed, leader);
+
+        if (step >= firstFinishStep && !goalCheerPlayed){
+          goalCheerPlayed = true;
+          stopCrowdBuild();
+          playCheer();
+        }
 
         if (elapsed < RACE_SECONDS){
           rafId = requestAnimationFrame(tick);
@@ -1806,7 +1958,7 @@ body.verticalMode.resultSpotlight .rname{
         }
       };
       rafId = requestAnimationFrame(tick);
-    }, fanfareDelayMs);
+    }, countdownMs);
   }
 
   function finishRace(){
@@ -1814,10 +1966,47 @@ body.verticalMode.resultSpotlight .rname{
       if (runners[i].finishTimeSec === null) runners[i].finishTimeSec = RACE_SECONDS;
     }
 
+    stopGallop();
+    stopCrowdBuild();
+    track.classList.remove("race-sprint");
+
+    const finishers = runners
+      .map(({ series }, i) => ({ i, step: series.findIndex(x => x >= 1) }))
+      .filter(({ step }) => step >= 0)
+      .sort((a, b) => a.step - b.step);
+    if (finishers.length < 2 || finishers[1].step - finishers[0].step > 0.15 * FPS){
+      revealResult();
+      return;
+    }
+
+    track.classList.add("race-replay");
+    setRaceCall("replay", "ゴールリプレイ · ¼倍速");
+    highlightContenders(finishers
+      .filter(({ step }) => step - firstFinishStep <= 0.15 * FPS)
+      .slice(0, 3).map(({ i }) => i));
+
+    const replayStart = Math.max(0, firstFinishStep - 0.35 * FPS);
+    const replayEnd = Math.min(STEPS, finishers[1].step + 0.20 * FPS);
+    let replayT0;
+    const replayFrame = now => {
+      replayT0 ??= now;
+      const step = Math.min(replayEnd, replayStart + (now - replayT0) * FPS / 4000);
+      updateUIAt(step, step / FPS, true);
+      if (step < replayEnd){
+        rafId = requestAnimationFrame(replayFrame);
+      } else {
+        revealResult();
+      }
+    };
+    rafId = requestAnimationFrame(replayFrame);
+  }
+
+  function revealResult(){
+    track.classList.remove("race-replay");
+    highlightContenders([]);
+    setRaceCall("", "");
     stopRace();
-    stopGallop(); // 蹄音停止
-    playCheer(); // ★ ゴールの瞬間に歓声
-    document.body.classList.remove("racing"); // ヘッダー再表示
+    document.body.classList.remove("racing");
     $("remain").textContent = "0.0";
     updateUIAt(STEPS, RACE_SECONDS);
 
