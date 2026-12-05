@@ -783,6 +783,19 @@ body.verticalMode .resultWrap.show{
 body.verticalMode .recordExitBtn{
   display: block;
 }
+.recordBackLabel,
+body.verticalMode:has(.resultWrap.show) .recordExitLabel{
+  display: none;
+}
+body.verticalMode:has(.resultWrap.show) .recordBackLabel{
+  display: inline;
+}
+body.verticalMode:has(.resultWrap.show) .recordExitBtn{
+  opacity: 1;
+  min-width: 88px;
+  font-size: 14px;
+  background: #141929;
+}
 body.verticalMode.resultSpotlight .resultWrap{
   position: absolute;
   left: 8px;
@@ -1044,7 +1057,10 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     </div>
   </div>
 
-<button class="recordExitBtn" id="recordExitBtn">録画モード解除</button>
+<button type="button" class="recordExitBtn" id="recordExitBtn">
+  <span class="recordExitLabel">録画モード解除</span>
+  <span class="recordBackLabel">戻る</span>
+</button>
 
 <div class="overlayDon" id="overlayDon"><div class="donText">結果発表！</div></div>
 
