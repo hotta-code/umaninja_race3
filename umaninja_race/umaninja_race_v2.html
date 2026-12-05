@@ -1741,9 +1741,12 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     $("duration").disabled = false;
   }
 
-  function updateUIAt(step, elapsedSec, replay = false){
+  function updateUIAt(step, elapsedSec, replayWinner){
+    const replay = replayWinner !== undefined;
     let bestI = 0;
     let bestX = -1;
+    let firstFinisher;
+    let earliestFinish = Infinity;
 
     for(let i=0;i<N;i++){
       const r = runners[i];
@@ -1753,6 +1756,10 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       const x = from + (to - from) * (step - wholeStep);
 
       if (!replay && r.finishTimeSec === null && x >= 1.0) r.finishTimeSec = elapsedSec;
+      if (!replay && r.finishTimeSec !== null && r.finishTimeSec < earliestFinish){
+        firstFinisher = i;
+        earliestFinish = r.finishTimeSec;
+      }
 
       const { finishEl, runnerEl } = r;
       const finishCenter = finishEl.offsetLeft + finishEl.offsetWidth / 2;
@@ -1810,9 +1817,13 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       if (x > bestX){ bestX = x; bestI = i; }
     }
 
-    const names = getNames();
-    $("leader").textContent = `#${bestI+1} ${names[bestI]}`;
-    return bestI;
+    const leader = (replay && step >= firstFinishStep ? replayWinner : firstFinisher) ?? bestI;
+    showLeader(leader);
+    return leader;
+  }
+
+  function showLeader(i){
+    $("leader").textContent = `#${i + 1} ${getNames()[i]}`;
   }
 
   function highlightContenders(contenders){
@@ -1824,12 +1835,20 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
   function updateRaceBroadcast(step, elapsed, leader){
     const untilFinish = (firstFinishStep - step) / FPS;
 
+    if (untilFinish <= 0){
+      if (raceCall.dataset.finisher !== String(leader)){
+        raceCall.dataset.finisher = String(leader);
+        setRaceCall("sprint", `${$("leader").textContent}が1着でゴール！`);
+      }
+      return;
+    }
+
     if (untilFinish <= 3){
       track.classList.add("race-sprint");
       if (raceCall.textContent !== "ラストスパート！"){
         setRaceCall("sprint", "ラストスパート！");
       }
-      if (untilFinish > 0) updateCrowdBuild(clamp(1 - untilFinish / 3, 0, 1));
+      updateCrowdBuild(clamp(1 - untilFinish / 3, 0, 1));
       return;
     }
 
@@ -1933,6 +1952,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     firstFinishStep = Math.min(...runners.map(runner => runner.series.findIndex(x => x >= 1)));
     announcedLeader = -1;
     nextCallAt = 0;
+    delete raceCall.dataset.finisher;
     $("remain").textContent = RACE_SECONDS.toFixed(1);
 
     running = true;
@@ -2033,7 +2053,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 
       replayT0 ??= now;
       const step = Math.min(replayEnd, replayStart + (now - replayT0) * FPS / 4000);
-      updateUIAt(step, step / FPS, true);
+      updateUIAt(step, step / FPS, winner.i);
       if (step === replayEnd){
         holdStartedAt = now;
         track.classList.add("race-replay-hold");
@@ -2041,7 +2061,6 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
         const names = getNames();
         $("replayFirst").textContent = `1着 #${winner.i + 1} ${names[winner.i]}`;
         $("replaySecond").textContent = `2着 #${runnerUp.i + 1} ${names[runnerUp.i]}`;
-        $("leader").textContent = `#${winner.i + 1} ${names[winner.i]}`;
         highlightContenders([winner.i, runnerUp.i]);
         runners[winner.i].railEl.parentElement.classList.add("replay-winner");
         $("replayPlacings").hidden = false;
@@ -2063,6 +2082,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 
     showResultOverlay();
     const winner = buildResultPanel(placings);
+    showLeader(winner);
 
     const names = getNames();
     setStatus(`確定：#${winner+1} ${names[winner]}`);
