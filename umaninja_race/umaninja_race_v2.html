@@ -956,6 +956,23 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
   font: 900 11px/14px system-ui, sans-serif;
 }
 .runner.is-contender .runnerNumber{ display: block; }
+.replayPlacings[hidden]{ display: none; }
+.replayPlacings{
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  background: #141929;
+  border: 1px solid #d6b553;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.replayFirst{ color: #ffe479; font-size: clamp(14px, 3.8vw, 20px); font-weight: 900; }
+.replaySecond{ color: #fff; font-size: clamp(12px, 3.3vw, 15px); font-weight: 700; }
+.race-replay-hold .replay-winner .rail{ outline: 2px solid #ffe479; }
+.race-replay-hold .replay-winner .runnerNumber{ background: #ffe479; color: #141929; }
+.race-replay-hold .replay-runner-up .rail{ outline: 1px solid #e4e9f5; }
 .race-replay-hold .horseImg img,
 .race-replay-hold .runner::before{ animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce){
@@ -1005,6 +1022,10 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
             </span>
             <span id="raceCall" aria-live="polite" aria-atomic="true"></span>
           </div>
+        </div>
+        <div class="replayPlacings" id="replayPlacings" aria-live="polite" aria-atomic="true" hidden>
+          <div class="replayFirst" id="replayFirst"></div>
+          <div class="replaySecond" id="replaySecond"></div>
         </div>
         <div class="lanes" id="lanes"></div>
       </div>
@@ -1855,10 +1876,14 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     document.body.classList.remove("resultSpotlight");
   }
 
-  function buildResultPanel(){
+  function getRacePlacings(){
+    return runners
+      .map(({ finishTimeSec }, i) => ({ i, t: finishTimeSec ?? (RACE_SECONDS + 999) }))
+      .sort((a,b) => (a.t - b.t) || (a.i - b.i));
+  }
+
+  function buildResultPanel(arr){
     const names = getNames();
-    const arr = [...Array(N).keys()].map(i => ({ i, t: runners[i].finishTimeSec ?? (RACE_SECONDS + 999) }));
-    arr.sort((a,b) => (a.t - b.t) || (a.i - b.i));
 
     $("resultMeta").textContent = `${N}頭 / ${RACE_SECONDS.toFixed(0)}秒`;
 
@@ -1972,12 +1997,14 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     stopCrowdBuild();
     track.classList.remove("race-sprint");
 
+    const placings = getRacePlacings();
+    const [winner, runnerUp] = placings;
     const finishers = runners
       .map(({ series }, i) => ({ i, step: series.findIndex(x => x >= 1) }))
       .filter(({ step }) => step >= 0)
       .sort((a, b) => a.step - b.step);
     if (finishers.length < 2 || finishers[1].step - finishers[0].step > 0.15 * FPS){
-      revealResult();
+      revealResult(placings);
       return;
     }
 
@@ -1989,13 +2016,13 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
 
     const replayStart = Math.max(0, firstFinishStep - 1.25 * FPS);
     const replayEnd = Math.min(STEPS, finishers[1].step + 0.10 * FPS);
-    const holdMs = 1500;
+    const holdMs = 2500;
     let replayT0;
     let holdStartedAt;
     const replayFrame = now => {
       if (holdStartedAt !== undefined){
         if (now - holdStartedAt >= holdMs){
-          revealResult();
+          revealResult(placings);
         } else {
           rafId = requestAnimationFrame(replayFrame);
         }
@@ -2008,15 +2035,24 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
       if (step === replayEnd){
         holdStartedAt = now;
         track.classList.add("race-replay-hold");
-        setRaceCall("replay", "ゴールリプレイ · ゴールの瞬間");
+        setRaceCall("replay", "ゴールリプレイ · 着順確定");
+        const names = getNames();
+        $("replayFirst").textContent = `1着 #${winner.i + 1} ${names[winner.i]}`;
+        $("replaySecond").textContent = `2着 #${runnerUp.i + 1} ${names[runnerUp.i]}`;
+        $("leader").textContent = `#${winner.i + 1} ${names[winner.i]}`;
+        highlightContenders([winner.i, runnerUp.i]);
+        runners[winner.i].railEl.parentElement.classList.add("replay-winner");
+        runners[runnerUp.i].railEl.parentElement.classList.add("replay-runner-up");
+        $("replayPlacings").hidden = false;
       }
       rafId = requestAnimationFrame(replayFrame);
     };
     rafId = requestAnimationFrame(replayFrame);
   }
 
-  function revealResult(){
+  function revealResult(placings){
     track.classList.remove("race-replay", "race-replay-hold");
+    $("replayPlacings").hidden = true;
     highlightContenders([]);
     setRaceCall("", "");
     stopRace();
@@ -2025,7 +2061,7 @@ body.verticalMode .trackHead .ttl{ flex-shrink: 0; }
     updateUIAt(STEPS, RACE_SECONDS);
 
     showResultOverlay();
-    const winner = buildResultPanel();
+    const winner = buildResultPanel(placings);
 
     const names = getNames();
     setStatus(`確定：#${winner+1} ${names[winner]}`);
